@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "officespace-utilization-estimator"
+version = "0.2.0"
+description = "Estimate office space utilization from organizational proxy data."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["python-dotenv>=1.0"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+
+[project.scripts]
+officespace-estimator = "presentation.cli:main"
+
+[tool.setuptools]
+packages = ["application", "domain", "infrastructure", "presentation"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-q"

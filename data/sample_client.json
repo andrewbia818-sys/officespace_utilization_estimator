@@ -8,5 +8,11 @@
   "vpn_usage_percentage": 35,
   "peak_login_percentage": 55,
   "meeting_hours": 3.5,
-  "hybrid_days": 2
+  "hybrid_days": 2,
+  "assumptions": {
+    "working_days_per_year": 260,
+    "hours_per_workday": 8,
+    "workdays_per_week": 5,
+    "target_sqft_per_employee": 100
+  }
 }

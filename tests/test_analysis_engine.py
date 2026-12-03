@@ -1,19 +1,53 @@
-#test analysis_engine function
-from functions.parser import parse_json_file
-from functions.validator import validate_data
-from functions.create_org import create_organization
-from functions.proxy_calculator import calculate_proxy_features
-from functions.analysis_engine import analyze_proxy_features
-from models.organization import Organization
+# test utilization analysis and confidence scoring
+import pytest
 
-def test_analyze_proxy_features():
-    data = parse_json_file("data/sample_client.json")
-    validate_data(data)
-    organization = create_organization(data)
-    calculate_proxy_features(organization)
-    analyze_proxy_features(organization)
-    assert organization.util_data.sqft_per_employee == 125
-    assert organization.util_data.estimated_min_sqft_per_employee == 100
-    assert organization.util_data.estimated_max_sqft_per_employee == 150
-    assert organization.util_data.confidence_measure_1 == "high"
-    assert organization.util_data.confidence_measure_2 == "medium"
+from domain.analysis import analyze_proxy_features
+from domain.assumptions import AnalysisAssumptions
+from domain.errors import AnalysisError
+from domain.models import ClientData, ProxyData
+from domain.proxies import calculate_proxy_features
+
+
+def _client(sample_data):
+    return ClientData(
+        organization_name=sample_data["organization_name"],
+        employees=sample_data["employees"],
+        sqft=sample_data["sqft"],
+        vacation_days=sample_data["vacation_days"],
+        sick_days=sample_data["sick_days"],
+        travel_percentage=sample_data["travel_percentage"],
+        vpn_usage_percentage=sample_data["vpn_usage_percentage"],
+        peak_login_percentage=sample_data["peak_login_percentage"],
+        meeting_hours=sample_data["meeting_hours"],
+        hybrid_days=sample_data["hybrid_days"],
+    )
+
+
+def test_analyze_proxy_features(sample_data):
+    assumptions = AnalysisAssumptions.from_dict(sample_data.get("assumptions"))
+    client = _client(sample_data)
+    proxy = calculate_proxy_features(client, assumptions)
+
+    util = analyze_proxy_features(client, proxy, assumptions)
+
+    assert util.sqft_per_employee == pytest.approx(125.0)
+    assert util.estimated_min_sqft_per_employee == pytest.approx(154.76)
+    assert util.estimated_max_sqft_per_employee == pytest.approx(306.6)
+    assert util.confidence_measure_1 == "Medium"
+    assert util.confidence_measure_2 == "Medium"
+
+
+def test_zero_occupancy_is_rejected(sample_data):
+    assumptions = AnalysisAssumptions.from_dict(None)
+    client = _client(sample_data)
+    proxy = ProxyData(
+        baseline_working=90.0,
+        in_office_max=50.0,
+        in_office_min=0.0,
+        meeting_density=40.0,
+        peak_login_percentage=55,
+        vpn_usage_percentage=35,
+    )
+
+    with pytest.raises(AnalysisError, match="In-office minimum"):
+        analyze_proxy_features(client, proxy, assumptions)
