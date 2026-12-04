@@ -80,17 +80,17 @@ def generate_interpretation(result: EstimationResult, config=None) -> str:
     if not config.enabled:
         return fallback_interpretation(result)
 
-    client = LLMClient(
-        base_url=config.base_url,
-        api_key=config.api_key,
-        model=config.model,
-        timeout=config.timeout,
-        max_retries=config.max_retries,
-    )
-
     try:
+        client = LLMClient(
+            base_url=config.base_url,
+            api_key=config.api_key,
+            model=config.model,
+            timeout=config.timeout,
+            max_retries=config.max_retries,
+            max_tokens=config.max_tokens,
+        )
         return client.complete(SYSTEM_PROMPT, build_user_prompt(result))
-    except (LLMError, OSError) as error:
+    except (LLMError, OSError, ValueError, TypeError) as error:
         logger.warning(
             "LLM interpretation unavailable (%s); using template", error
         )

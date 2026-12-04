@@ -3,7 +3,7 @@ A Python-based backend application that estimates office space utilization using
 
 The project uses simple math on organizational data and produce utilization estimates, and confidence scores, that can support workplace planning and real estate decision-making.
 
-This project was developed as part of my Backend Development studies through Boot.dev and serves as the first building block of a larger AI-assisted Facilities and Real Estate Advisory platform.
+This project was developed as part of my Backend Development studies through Boot.dev.
 
 ---
 
@@ -22,7 +22,7 @@ These approaches can be costly, intrusive, and difficult to implement.
 
 The goal of this project is to explore whether useful occupancy estimates can be generated using non-intrusive proxy data that many organizations already possess.
 
-Examples include:
+Examples of non-intrusive proxy data include:
 
 * Employee leave statistics
 * Business travel data
@@ -35,7 +35,7 @@ The output is intended to be directional and decision-supportive rather than a s
 
 ### Normalization of Client Data
 
-A further complication in this sort of analysis is that the required proxy will likely have to be derived from client input, and client input may be biased or incomplete. The application now includes a structural normalization layer that canonicalizes field names, applies percentage formats, converts NYC rented square footage using a loss factor, and derives proxies only when an unambiguous source field is available. Values that cannot be derived unambiguously cause a clear validation error rather than a silent guess. Statistical bias correction and benchmark imputation remain future work.
+A complication in this sort of analysis is that client input may be biased, inaccurate or incomplete. The application includes a structural normalization layer that canonicalizes field names, applies percentage formats, handles NYC rented square footage where a loss factor has been applied, and derives proxies only when an unambiguous source field is available. Values that cannot be derived unambiguously cause a clear validation error rather than a silent guess. Statistical bias correction and benchmark imputation remain future work.
 
 ---
 
@@ -66,7 +66,7 @@ The client-facing contract is `data/sample_client_anonymized.json`:
 
 ```json
 {
-  "schema_version": "1.0",
+  "schema_version": "2.0",
   "organization_name": "Anonymized Client LLC",
   "percentage_format": "percent",
   "employees": 960,
@@ -107,6 +107,7 @@ assumption keys are rejected so typos do not silently change the analysis.
 
 ```json
 {
+  "schema_version": "1.0",
   "organization_name": "Anonymized Client LLC",
   "sqft_per_employee": 125.0,
   "estimated_min_sqft_per_employee": 154.76,
@@ -142,13 +143,13 @@ CLI, a future API, and any batch job all follow the same rules.
 
 ### Input fields
 
-The primary client-facing fields use units that HR and IT teams already track:
+The primary client-facing fields use units that HR and IT teams already typically track:
 days per employee per year, headcounts, and weekly hours. Direct percentages
 remain available as advanced alternatives.
 
 | Field | Meaning |
 | --- | --- |
-| `schema_version` | Optional; currently `"1.0"` |
+| `schema_version` | Required; currently `"2.0"` |
 | `organization_name` | Organization name |
 | `percentage_format` | `"percent"` (0–100) or `"fraction"` (0–1) for direct percentages and `area.loss_factor` |
 | `employees` | Total headcount |
@@ -173,7 +174,14 @@ ambiguous.
 Count-based network inputs must represent **unique employees**, not devices,
 sessions, visitors, or contractors. VPN counts should exclude connections that
 originate inside the office. Office-network counts should not add LAN and WiFi
-separately; use one de-duplicated figure.
+separately; use one de-duplicated figure. Each count must be less than or equal
+to `employees`.
+
+### Contract versioning
+
+The input contract requires `schema_version`; the current version is `"2.0"`.
+The result JSON carries its own output schema version, currently `"1.0"`.
+Breaking input changes increment the input schema version.
 
 ### NYC area input
 
@@ -376,7 +384,8 @@ python3 -m pytest
 
 The LLM is optional. When it is disabled, has no API key, or cannot be
 reached, the application falls back to a deterministic interpretation, so
-the core results are always produced.
+the core results are always produced. Invalid LLM environment values fall back
+to safe defaults rather than preventing the estimator from running.
 
 All settings are environment variables (a local `.env` file is loaded
 automatically if `python-dotenv` is installed):
@@ -388,7 +397,8 @@ automatically if `python-dotenv` is installed):
 | `LLM_API_KEY` | _(none)_ | API key; `DEEPSEEK_API_KEY` is also accepted |
 | `LLM_ENABLED` | `true` | Set to `false` to force the template |
 | `LLM_TIMEOUT` | `30` | Request timeout in seconds |
-| `LLM_MAX_RETRIES` | `2` | Retries for rate limits and server errors |
+| `LLM_MAX_RETRIES` | `2` | Retries for rate limits and server errors, from 0 to 10 |
+| `LLM_MAX_TOKENS` | `300` | Maximum tokens in the generated interpretation, up to 4096 |
 
 The defaults target the DeepSeek API. To use the paid OpenCode gateway
 instead, set:
@@ -413,7 +423,8 @@ officespace_utilization_estimator/
 ├── requirements.txt
 ├── requirements-dev.txt
 ├── .env.example
-├── data/
+├── data/                    # packaged sample inputs
+│   ├── __init__.py
 │   ├── sample_client.json
 │   └── sample_client_anonymized.json
 ├── domain/                  # pure logic, no I/O
@@ -511,12 +522,6 @@ Where major real estate or workplace transformation decisions are contemplated, 
 
 ---
 
-## Author
+## Contributing
 
-Andrew Nye
-
-Former Chief of Facilities Management, United Nations Headquarters
-
-BSc Electrical & Electronic Engineer (University of Nottingham)
-
-MBA (Open University)
+You are welcome to contribute. Feel free for fork the repository on GitHub and submit pull requests for any bug fixes, enchancements or documentation improvements.

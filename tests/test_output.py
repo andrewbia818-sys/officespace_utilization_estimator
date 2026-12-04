@@ -18,6 +18,7 @@ def test_build_output(sample_data):
 
     output = build_output(result)
 
+    assert output["schema_version"] == "1.0"
     assert output["organization_name"] == "Dewey Cheatem & Howe LLP"
     assert output["sqft_per_employee"] == 125.0
     assert output["estimated_min_sqft_per_employee"] == 154.76

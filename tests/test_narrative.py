@@ -55,6 +55,7 @@ def test_enabled_config_returns_llm_text(sample_data, monkeypatch):
     class FakeClient:
         def __init__(self, **kwargs):
             self.kwargs = kwargs
+            assert kwargs["max_tokens"] == 300
 
         def complete(self, system_prompt, user_prompt):
             assert "do not recalculate" in system_prompt.lower()
@@ -66,6 +67,20 @@ def test_enabled_config_returns_llm_text(sample_data, monkeypatch):
     text = generate_interpretation(result, _config(enabled=True))
 
     assert text == "LLM written interpretation."
+
+
+def test_invalid_client_configuration_uses_fallback(sample_data, monkeypatch):
+    result = _result(sample_data)
+
+    class InvalidClient:
+        def __init__(self, **kwargs):
+            raise ValueError("invalid configuration")
+
+    monkeypatch.setattr("application.narrative.LLMClient", InvalidClient)
+
+    text = generate_interpretation(result, _config(enabled=True))
+
+    assert text == fallback_interpretation(result)
 
 
 def test_llm_failure_uses_fallback(sample_data, monkeypatch):

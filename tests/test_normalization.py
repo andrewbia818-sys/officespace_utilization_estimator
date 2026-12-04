@@ -294,8 +294,34 @@ def test_unknown_fields_are_reported(anonymized_data):
     )
 
 
+def test_network_counts_cannot_exceed_employees(anonymized_data):
+    vpn_data = {**anonymized_data, "avg_daily_vpn_users": 961}
+
+    with pytest.raises(
+        NormalizationError,
+        match="avg_daily_vpn_users cannot exceed employees",
+    ):
+        _normalize(vpn_data)
+
+    office_data = {**anonymized_data, "peak_office_network_users": 961}
+
+    with pytest.raises(
+        NormalizationError,
+        match="peak_office_network_users cannot exceed employees",
+    ):
+        _normalize(office_data)
+
+
 def test_unsupported_schema_version_is_rejected(anonymized_data):
-    data = {**anonymized_data, "schema_version": "2.0"}
+    data = {**anonymized_data, "schema_version": "3.0"}
+
+    with pytest.raises(NormalizationError, match="schema_version"):
+        _normalize(data)
+
+
+def test_missing_schema_version_is_rejected(anonymized_data):
+    data = dict(anonymized_data)
+    del data["schema_version"]
 
     with pytest.raises(NormalizationError, match="schema_version"):
         _normalize(data)

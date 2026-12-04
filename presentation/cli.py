@@ -1,6 +1,7 @@
 """Command-line interface."""
 import argparse
 from dataclasses import replace
+from importlib.resources import files
 import json
 import logging
 import os
@@ -11,7 +12,7 @@ from infrastructure.config import load_llm_config
 from infrastructure.parser import parse_json_file
 from presentation.output import build_output
 
-DEFAULT_INPUT = "data/sample_client_anonymized.json"
+DEFAULT_INPUT = files("data").joinpath("sample_client_anonymized.json")
 logger = logging.getLogger(__name__)
 
 

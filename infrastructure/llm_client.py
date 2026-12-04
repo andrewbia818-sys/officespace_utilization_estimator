@@ -8,11 +8,17 @@ OpenCode gateway by changing configuration only.
 from dataclasses import dataclass
 import json
 import logging
+import math
 import time
 import urllib.error
 import urllib.request
 
 from domain.errors import EstimatorError
+from infrastructure.config import (
+    DEFAULT_MAX_TOKENS,
+    MAX_RETRIES_LIMIT,
+    MAX_TOKENS_LIMIT,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -37,14 +43,53 @@ def _default_transport(url, headers, payload, timeout):
         raise LLMError(f"LLM returned a non-JSON response: {error}") from error
 
 
-@dataclass
+@dataclass(frozen=True)
 class LLMClient:
     base_url: str
     api_key: str
     model: str
     timeout: float = 30.0
     max_retries: int = 2
+    max_tokens: int = DEFAULT_MAX_TOKENS
     transport: object = _default_transport
+
+    def __post_init__(self):
+        if (
+            not isinstance(self.base_url, str)
+            or not self.base_url.startswith(("http://", "https://"))
+        ):
+            raise ValueError(
+                "base_url must start with http:// or https://"
+            )
+        if not isinstance(self.model, str) or not self.model.strip():
+            raise ValueError("model must be a non-empty string")
+        if not isinstance(self.api_key, str) or not self.api_key.strip():
+            raise ValueError("api_key must be a non-empty string")
+        if (
+            not isinstance(self.timeout, (int, float))
+            or isinstance(self.timeout, bool)
+            or not math.isfinite(self.timeout)
+            or self.timeout <= 0
+        ):
+            raise ValueError("timeout must be a positive finite number")
+        if (
+            not isinstance(self.max_retries, int)
+            or isinstance(self.max_retries, bool)
+            or not 0 <= self.max_retries <= MAX_RETRIES_LIMIT
+        ):
+            raise ValueError(
+                "max_retries must be an integer between 0 and "
+                f"{MAX_RETRIES_LIMIT}"
+            )
+        if (
+            not isinstance(self.max_tokens, int)
+            or isinstance(self.max_tokens, bool)
+            or not 0 < self.max_tokens <= MAX_TOKENS_LIMIT
+        ):
+            raise ValueError(
+                "max_tokens must be an integer between 1 and "
+                f"{MAX_TOKENS_LIMIT}"
+            )
 
     def _endpoint(self):
         return f"{self.base_url.rstrip('/')}/chat/completions"
@@ -57,6 +102,7 @@ class LLMClient:
                 {"role": "user", "content": user_prompt},
             ],
             "temperature": temperature,
+            "max_tokens": self.max_tokens,
             "stream": False,
         }
         headers = {
@@ -82,6 +128,10 @@ class LLMClient:
                 last_error = error
             except LLMError as error:
                 last_error = error
+            except ValueError as error:
+                raise LLMError(
+                    f"LLM request configuration is invalid: {error}"
+                ) from error
 
             if attempt < self.max_retries:
                 logger.warning(

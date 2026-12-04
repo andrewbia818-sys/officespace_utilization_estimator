@@ -11,10 +11,24 @@ def test_cli_outputs_complete_json(sample_path, capsys):
     assert exit_code == 0
 
     payload = json.loads(captured.out)
+    assert payload["schema_version"] == "1.0"
     assert payload["organization_name"] == "Dewey Cheatem & Howe LLP"
     assert payload["sqft_per_employee"] == 125.0
     assert payload["assumptions"]["workdays_per_week"] == 5
     assert "executive_interpretation" in payload
+
+
+def test_cli_default_input_works_outside_repo(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+
+    exit_code = main(["--no-llm"])
+
+    captured = capsys.readouterr()
+    assert exit_code == 0
+
+    payload = json.loads(captured.out)
+    assert payload["organization_name"] == "Anonymized Client LLC"
+    assert payload["warnings"]
 
 
 def test_cli_includes_normalization_warnings(anonymized_path, capsys):

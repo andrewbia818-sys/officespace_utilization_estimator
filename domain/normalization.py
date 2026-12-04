@@ -32,6 +32,8 @@ KNOWN_FIELDS = {
     "remote_days_per_week",
 }
 
+SCHEMA_VERSION = "2.0"
+
 DIRECT_PERCENTAGE_FIELDS = (
     "travel_percentage",
     "vpn_usage_percentage",
@@ -122,9 +124,17 @@ def normalize_client_input(raw, assumptions: AnalysisAssumptions):
 
 def _check_schema_version(raw):
     version = raw.get("schema_version")
-    if version is not None and str(version) != "1.0":
+    if version is None:
         raise NormalizationError(
-            "Unsupported schema_version; expected '1.0'."
+            "Missing required field: schema_version "
+            f"(expected '{SCHEMA_VERSION}')"
+        )
+
+    version = str(version).strip()
+    if version != SCHEMA_VERSION:
+        raise NormalizationError(
+            f"Unsupported schema_version '{version}'; "
+            f"expected '{SCHEMA_VERSION}'."
         )
 
 
@@ -385,6 +395,10 @@ def _normalize_percentage_or_count(
         count = _require_number(raw[count_key], count_key)
         if count < 0:
             raise NormalizationError(f"{count_key} must be 0 or greater")
+        if count > employees:
+            raise NormalizationError(
+                f"{count_key} cannot exceed employees ({employees})"
+            )
         percentage = round(count / employees * 100, 2)
         warnings.append(f"{direct_key} derived from {count_key}.")
         provenance[direct_key] = f"derived from {count_key}"

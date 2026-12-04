@@ -33,10 +33,44 @@ def test_complete_builds_request_and_returns_content():
     assert captured["url"] == "https://api.deepseek.com/chat/completions"
     assert captured["headers"]["Authorization"] == "Bearer test-key"
     assert captured["payload"]["model"] == "deepseek-flash"
+    assert captured["payload"]["max_tokens"] == 300
     assert captured["payload"]["messages"] == [
         {"role": "system", "content": "system"},
         {"role": "user", "content": "user"},
     ]
+
+
+def test_client_rejects_invalid_configuration():
+    with pytest.raises(ValueError, match="timeout"):
+        LLMClient(
+            base_url="https://api.deepseek.com",
+            api_key="test-key",
+            model="deepseek-flash",
+            timeout=0,
+        )
+
+    with pytest.raises(ValueError, match="max_retries"):
+        LLMClient(
+            base_url="https://api.deepseek.com",
+            api_key="test-key",
+            model="deepseek-flash",
+            max_retries=-1,
+        )
+
+    with pytest.raises(ValueError, match="max_tokens"):
+        LLMClient(
+            base_url="https://api.deepseek.com",
+            api_key="test-key",
+            model="deepseek-flash",
+            max_tokens=0,
+        )
+
+    with pytest.raises(ValueError, match="api_key"):
+        LLMClient(
+            base_url="https://api.deepseek.com",
+            api_key="",
+            model="deepseek-flash",
+        )
 
 
 def test_complete_raises_on_missing_message():
