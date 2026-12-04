@@ -1,5 +1,7 @@
 {
+  "schema_version": "1.0",
   "organization_name": "Dewey Cheatem & Howe LLP",
+  "percentage_format": "percent",
   "employees": 960,
   "sqft": 120000,
   "vacation_days": 18,

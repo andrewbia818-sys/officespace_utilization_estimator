@@ -3,7 +3,7 @@
 All models are immutable so a completed estimate cannot be altered accidentally
 on its way to a report, API response, or database record.
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from domain.assumptions import AnalysisAssumptions
 
@@ -12,7 +12,7 @@ from domain.assumptions import AnalysisAssumptions
 class ClientData:
     organization_name: str
     employees: int
-    sqft: int
+    sqft: float
     vacation_days: float
     sick_days: float
     travel_percentage: float
@@ -42,9 +42,17 @@ class UtilData:
 
 
 @dataclass(frozen=True)
+class NormalizationResult:
+    client_data: ClientData
+    warnings: tuple[str, ...] = ()
+    provenance: dict[str, str] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
 class EstimationResult:
     client_data: ClientData
     proxy_data: ProxyData
     util_data: UtilData
     assumptions: AnalysisAssumptions
     executive_interpretation: str
+    warnings: tuple[str, ...] = ()

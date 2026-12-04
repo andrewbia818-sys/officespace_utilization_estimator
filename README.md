@@ -33,14 +33,16 @@ Examples include:
 
 The output is intended to be directional and decision-supportive rather than a substitute for detailed occupancy measurement.
 
-Normalization of Client Data
+### Normalization of Client Data
 
-A further complication in this sort of analysis is that the required proxy will likely have to be derived from client input. Also client input may be biased and incomplete requiring the data to be normalized. A further refinement of this project will be to refine the normalization process that converts input data from the client to the set of proxy data. This will be an additional layer in the overall architecture of the solution but is out of scope of this project.
+A further complication in this sort of analysis is that the required proxy will likely have to be derived from client input, and client input may be biased or incomplete. The application now includes a structural normalization layer that canonicalizes field names, applies percentage formats, converts NYC rented square footage using a loss factor, and derives proxies only when an unambiguous source field is available. Values that cannot be derived unambiguously cause a clear validation error rather than a silent guess. Statistical bias correction and benchmark imputation remain future work.
 
 ---
 
 ## Features
 
+* Normalizes raw client input into canonical, analysis-ready data
+* Handles NYC rented square footage with a loss factor
 * Validates organizational input data
 * Calculates basic workplace metrics
 * Uses simple math to estimate workspace utilization
@@ -51,7 +53,7 @@ A further complication in this sort of analysis is that the required proxy will 
   * High-case utilization estimate
   * Confidence score
   * Key utilization patterns
-* Outputs structured JSON results
+* Outputs structured JSON results, including normalization warnings
 * Generates an executive interpretation using an LLM, with a deterministic fallback
 * Configurable LLM provider (defaults to the DeepSeek API)
 * Command-line interface
@@ -60,18 +62,26 @@ A further complication in this sort of analysis is that the required proxy will 
 
 ## Example Input
 
+The client-facing contract is `data/sample_client_anonymized.json`:
+
 ```json
 {
-  "organization_name": "Dewey Cheatem & Howe LLP",
+  "schema_version": "1.0",
+  "organization_name": "Anonymized Client LLC",
+  "percentage_format": "percent",
   "employees": 960,
-  "sqft": 120000,
+  "area": {
+    "basis": "rented",
+    "rented_sqft": 152400,
+    "loss_factor": 27
+  },
   "vacation_days": 18,
   "sick_days": 6,
-  "travel_percentage": 10,
-  "vpn_usage_percentage": 35,
-  "peak_login_percentage": 55,
-  "meeting_hours": 3.5,
-  "hybrid_days": 2,
+  "travel_days_per_year": 26,
+  "avg_daily_vpn_users": 336,
+  "peak_office_network_users": 528,
+  "meeting_hours_per_week": 17.5,
+  "remote_days_per_week": 2,
   "assumptions": {
     "working_days_per_year": 260,
     "hours_per_workday": 8,
@@ -81,9 +91,15 @@ A further complication in this sort of analysis is that the required proxy will 
 }
 ```
 
+In this example, the rented area normalizes to `152,400 / 1.27 = 120,000`
+usable sqft; travel days are converted to a travel percentage; average daily
+VPN users and peak concurrent office-network users are converted to percentages
+of headcount; and weekly meeting hours and remote days are converted to daily
+hours and hybrid days.
+
 The `assumptions` block is optional. Any subset of the values below may be
 supplied per client; unspecified values come from the global defaults. Unknown
-keys are rejected so typos do not silently change the analysis.
+assumption keys are rejected so typos do not silently change the analysis.
 
 ---
 
@@ -91,13 +107,13 @@ keys are rejected so typos do not silently change the analysis.
 
 ```json
 {
-  "organization_name": "Dewey Cheatem & Howe LLP",
+  "organization_name": "Anonymized Client LLC",
   "sqft_per_employee": 125.0,
   "estimated_min_sqft_per_employee": 154.76,
   "estimated_max_sqft_per_employee": 306.6,
   "confidence_measure_1": "Medium",
   "confidence_measure_2": "Medium",
-  "executive_interpretation": "Based on the analysis, Dewey Cheatem & Howe LLP allocates 125.00 sqft per employee. However, because of systemic absences the effective sqft per employee is between 154.76 and 306.60 sqft. ...",
+  "executive_interpretation": "Based on the analysis, Anonymized Client LLC allocates 125.00 sqft per employee. ...",
   "assumptions": {
     "working_days_per_year": 260,
     "hours_per_workday": 8,
@@ -107,23 +123,142 @@ keys are rejected so typos do not silently change the analysis.
     "high_confidence_office_average": 60,
     "medium_confidence_office_average": 70,
     "high_confidence_meeting_density": 30
+  },
+  "warnings": [
+    "sqft derived from rented_sqft and loss_factor (152400 / 1.27 = 120000).",
+    "travel_percentage derived from travel_days_per_year.",
+    "vpn_usage_percentage derived from avg_daily_vpn_users.",
+    "peak_login_percentage derived from peak_office_network_users.",
+    "meeting_hours derived from meeting_hours_per_week.",
+    "hybrid_days derived from remote_days_per_week."
+  ]
+}
+```
+
+## Client Input Normalization
+
+Normalization runs inside `run_estimation`, before semantic validation, so the
+CLI, a future API, and any batch job all follow the same rules.
+
+### Input fields
+
+The primary client-facing fields use units that HR and IT teams already track:
+days per employee per year, headcounts, and weekly hours. Direct percentages
+remain available as advanced alternatives.
+
+| Field | Meaning |
+| --- | --- |
+| `schema_version` | Optional; currently `"1.0"` |
+| `organization_name` | Organization name |
+| `percentage_format` | `"percent"` (0–100) or `"fraction"` (0–1) for direct percentages and `area.loss_factor` |
+| `employees` | Total headcount |
+| `area` | Area block (see below); alternative to `sqft` |
+| `sqft` | Usable square feet, if supplied directly |
+| `vacation_days` / `sick_days` | Average days taken per employee per year |
+| `travel_days_per_year` | Average travel days per employee per year; converted using `working_days_per_year` |
+| `travel_percentage` | Advanced alternative to `travel_days_per_year` |
+| `avg_daily_vpn_users` | Average daily unique employees using remote-access VPN from outside the office; converted using `employees` |
+| `vpn_usage_percentage` | Advanced alternative to `avg_daily_vpn_users` |
+| `peak_office_network_users` | Peak concurrent unique employees on office LAN or WiFi, de-duplicated across both; converted using `employees` |
+| `peak_login_percentage` | Advanced alternative to `peak_office_network_users` |
+| `meeting_hours_per_week` | Average meeting hours per employee per week; converted using `workdays_per_week` |
+| `meeting_hours` | Advanced alternative to `meeting_hours_per_week` |
+| `remote_days_per_week` | Average days per week actually worked remotely per employee |
+| `hybrid_days` | Advanced alternative to `remote_days_per_week` |
+| `assumptions` | Optional per-client assumption overrides |
+
+Supplying both the direct and derived form of the same field is rejected as
+ambiguous.
+
+Count-based network inputs must represent **unique employees**, not devices,
+sessions, visitors, or contractors. VPN counts should exclude connections that
+originate inside the office. Office-network counts should not add LAN and WiFi
+separately; use one de-duplicated figure.
+
+### NYC area input
+
+Use the `area` block instead of `sqft`.
+
+If the client knows the usable area directly:
+
+```json
+{
+  "area": { "basis": "usable", "usable_sqft": 120000 }
+}
+```
+
+If the client has a rented (leased) square footage, set `basis` to `"rented"`
+and provide the landlord's loss factor. In NYC commercial leases the loss
+factor is commonly between `0` and `27` percent; a value of `0` means no loss
+factor was applied.
+
+```json
+{
+  "area": {
+    "basis": "rented",
+    "rented_sqft": 152400,
+    "loss_factor": 27
   }
 }
 ```
-## Units
+
+The normalizer computes:
+
+```text
+usable_sqft = rented_sqft / (1 + loss_factor)
 ```
+
+With `percentage_format: "percent"`, `27` means 27%. With `"fraction"`, `0.27`
+means 27%. A loss factor above the conventional NYC maximum of 27% is accepted
+but emits a warning.
+
+If the client already knows the actual usable area, they can provide
+`actual_usable_sqft` instead of the loss factor:
+
+```json
+{
+  "area": {
+    "basis": "rented",
+    "rented_sqft": 152400,
+    "actual_usable_sqft": 120000
+  }
+}
+```
+
+If both the loss factor and actual sqft are provided, the actual value is used
+and a warning is emitted when the two differ by more than 1%.
+
+### Percentage format
+
+`percentage_format` applies to `travel_percentage`, `vpn_usage_percentage`,
+`peak_login_percentage`, and `area.loss_factor`. With `"percent"`, `10` means
+10%. With `"fraction"`, `0.10` means 10%. Values are validated against the
+selected format; a fraction value above `1` is rejected. Derived percentages
+are always calculated internally as 0–100.
+
+### Warnings and failures
+
+The result JSON includes a `warnings` array for information such as derived
+fields, applied loss factors, and ignored unknown fields. Missing required
+fields, ambiguous inputs, and malformed values raise an error and exit with a
+non-zero status. Vacation, sick, and travel days must not exceed
+`working_days_per_year`; that combination is rejected. The normalizer does not
+impute missing values from benchmarks or silently clamp suspicious data.
+
+## Canonical Fields
+
 | Field | Meaning | Units |
 | --- | --- | --- |
 | ``organization_name`` | Name of the organization | string |
 | ``employees`` | Total number of employees | count |
 | ``sqft`` | Total usable office square footage | square feet |
-| ``vacation_days`` | Paid vacation days per employee per year | days/year |
-| ``sick_days`` | Sick days per employee per year | days/year |
-| ``travel_percentage`` | Percent of employees traveling on a typical day | % (0–100) |
-| ``vpn_usage_percentage`` | Percent of employees working remotely via VPN | % (0–100) |
-| ``peak_login_percentage`` | Percent of employees logged in during peak hours | % (0–100) |
+| ``vacation_days`` | Average vacation days taken per employee per year | days/year |
+| ``sick_days`` | Average sick days taken per employee per year | days/year |
+| ``travel_percentage`` | Share of working days spent traveling, derived from average travel days | % (0–100) |
+| ``vpn_usage_percentage`` | Share of employees using remote-access VPN, derived from average daily users | % (0–100) |
+| ``peak_login_percentage`` | Share of employees on the office network at peak, derived from peak concurrent users | % (0–100) |
 | ``meeting_hours`` | Average meeting hours per employee per workday | hours/day |
-| ``hybrid_days`` | Number of days per week employees may work remotely | days/week (0–workdays_per_week) |
+| ``hybrid_days`` | Average days per week actually worked remotely | days/week (0–workdays_per_week) |
 
 ### Analysis Assumptions
 
@@ -208,7 +343,13 @@ cp .env.example .env
 # then edit .env and set LLM_API_KEY
 ```
 
-Run the application:
+Run the application against the client-facing anonymized sample:
+
+```bash
+python3 main.py data/sample_client_anonymized.json
+```
+
+The canonical regression sample remains available:
 
 ```bash
 python3 main.py data/sample_client.json
@@ -273,10 +414,12 @@ officespace_utilization_estimator/
 ├── requirements-dev.txt
 ├── .env.example
 ├── data/
-│   └── sample_client.json
+│   ├── sample_client.json
+│   └── sample_client_anonymized.json
 ├── domain/                  # pure logic, no I/O
 │   ├── assumptions.py
 │   ├── models.py
+│   ├── normalization.py     # raw input -> canonical ClientData
 │   ├── proxies.py
 │   ├── analysis.py
 │   ├── validation.py
@@ -298,12 +441,13 @@ officespace_utilization_estimator/
 
 The code is split into four layers:
 
-* **`domain/`** — immutable models, analysis assumptions, validation, proxy
-  calculations, and confidence scoring. It performs no I/O and is reused by
-  every entry point.
+* **`domain/`** — immutable models, analysis assumptions, input normalization,
+  validation, proxy calculations, and confidence scoring. It performs no I/O
+  and is reused by every entry point.
 * **`application/`** — use cases. `run_estimation()` is the single pipeline
-  entry point, so a future API, report generator, or batch job runs exactly the
-  same calculations.
+  entry point; it resolves assumptions, normalizes raw input, validates the
+  result, and runs the analysis, so a future API, report generator, or batch
+  job runs exactly the same calculations.
 * **`infrastructure/`** — adapters for operational configuration, JSON input,
   and the OpenAI-compatible LLM endpoint.
 * **`presentation/`** — the CLI and pure JSON serialization. Logging goes to
@@ -336,7 +480,7 @@ Planned improvements include:
 
 ### Phase 2
 
-* Client input data normalization
+* Statistical bias correction and benchmark imputation for client input
 * Financial impact modeling
 * Scenario analysis
 * Savings estimates

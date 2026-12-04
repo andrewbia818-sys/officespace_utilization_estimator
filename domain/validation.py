@@ -1,90 +1,84 @@
-"""Input validation against types, ranges, and cross-field consistency."""
+"""Semantic validation of normalized client data.
+
+Structural normalization (coercion, unit conversion, derivations) happens in
+:mod:`domain.normalization`. This module checks that the resulting values are
+within sensible ranges and consistent with the analysis assumptions.
+"""
 from domain.assumptions import AnalysisAssumptions
 from domain.errors import ValidationError
-
-REQUIRED_KEYS = [
-    "organization_name",
-    "employees",
-    "sqft",
-    "vacation_days",
-    "sick_days",
-    "travel_percentage",
-    "vpn_usage_percentage",
-    "peak_login_percentage",
-    "meeting_hours",
-    "hybrid_days",
-]
+from domain.models import ClientData
 
 
 def _is_number(value):
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
-def _read_number(data, key, errors):
-    value = data.get(key)
-    if not _is_number(value):
-        errors.append(f"{key} must be a number")
-        return None
-    return value
-
-
-def validate_data(data, assumptions):
-    if not isinstance(data, dict):
-        raise ValidationError("Data must be a dictionary")
-
+def validate_client_data(client: ClientData, assumptions: AnalysisAssumptions):
     errors = []
-    for key in REQUIRED_KEYS:
-        if key not in data:
-            errors.append(f"Missing required key: {key}")
-    if errors:
-        raise ValidationError("; ".join(errors))
 
-    if not isinstance(data["organization_name"], str) or not data[
-        "organization_name"
-    ].strip():
+    if not isinstance(client.organization_name, str) or not client.organization_name.strip():
         errors.append("organization_name must be a non-empty string")
 
-    employees = data["employees"]
-    if not isinstance(employees, int) or isinstance(employees, bool) or employees <= 0:
+    if (
+        not isinstance(client.employees, int)
+        or isinstance(client.employees, bool)
+        or client.employees <= 0
+    ):
         errors.append("employees must be a positive integer")
 
-    sqft = data["sqft"]
-    if not isinstance(sqft, int) or isinstance(sqft, bool) or sqft <= 0:
-        errors.append("sqft must be a positive integer")
+    if not _is_number(client.sqft) or client.sqft <= 0:
+        errors.append("sqft must be greater than 0")
 
-    vacation_days = _read_number(data, "vacation_days", errors)
-    sick_days = _read_number(data, "sick_days", errors)
-    travel_percentage = _read_number(data, "travel_percentage", errors)
-    vpn_usage_percentage = _read_number(data, "vpn_usage_percentage", errors)
-    peak_login_percentage = _read_number(data, "peak_login_percentage", errors)
-    meeting_hours = _read_number(data, "meeting_hours", errors)
-    hybrid_days = _read_number(data, "hybrid_days", errors)
+    for field in ("vacation_days", "sick_days"):
+        value = getattr(client, field)
+        if not _is_number(value) or value < 0:
+            errors.append(f"{field} must be 0 or greater")
 
-    if vacation_days is not None and vacation_days < 0:
-        errors.append("vacation_days must be 0 or greater")
-    if sick_days is not None and sick_days < 0:
-        errors.append("sick_days must be 0 or greater")
-    if vacation_days is not None and sick_days is not None:
-        if vacation_days + sick_days >= assumptions.working_days_per_year:
+    if _is_number(client.vacation_days) and _is_number(client.sick_days):
+        if client.vacation_days + client.sick_days >= assumptions.working_days_per_year:
             errors.append(
                 "vacation_days + sick_days must be less than "
                 "working_days_per_year"
             )
 
-    for key, value in [
-        ("travel_percentage", travel_percentage),
-        ("vpn_usage_percentage", vpn_usage_percentage),
-        ("peak_login_percentage", peak_login_percentage),
-    ]:
-        if value is not None and not 0 <= value <= 100:
-            errors.append(f"{key} must be between 0 and 100")
+    if (
+        _is_number(client.vacation_days)
+        and _is_number(client.sick_days)
+        and _is_number(client.travel_percentage)
+    ):
+        travel_days = (
+            client.travel_percentage
+            / 100
+            * assumptions.working_days_per_year
+        )
+        total_absence_days = (
+            client.vacation_days + client.sick_days + travel_days
+        )
+        if total_absence_days > assumptions.working_days_per_year + 0.05:
+            errors.append(
+                "vacation_days + sick_days + travel days must not exceed "
+                "working_days_per_year"
+            )
 
-    if meeting_hours is not None and not 0 <= meeting_hours <= 24:
+    for field in (
+        "travel_percentage",
+        "vpn_usage_percentage",
+        "peak_login_percentage",
+    ):
+        value = getattr(client, field)
+        if not _is_number(value) or not 0 <= value <= 100:
+            errors.append(f"{field} must be between 0 and 100")
+
+    if not _is_number(client.meeting_hours) or not 0 <= client.meeting_hours <= 24:
         errors.append("meeting_hours must be between 0 and 24")
 
-    if hybrid_days is not None and not 0 <= hybrid_days <= assumptions.workdays_per_week:
+    if (
+        not _is_number(client.hybrid_days)
+        or not 0 <= client.hybrid_days <= assumptions.workdays_per_week
+    ):
         errors.append(
-            f"hybrid_days must be between 0 and {assumptions.workdays_per_week}"
+            f"hybrid_days must be between 0 and "
+            f"{assumptions.workdays_per_week}"
         )
 
     if errors:

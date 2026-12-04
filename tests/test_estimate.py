@@ -24,6 +24,17 @@ def test_default_assumptions_produce_expected_result(sample_data):
     assert result.util_data.confidence_measure_1 == "Medium"
     assert result.util_data.confidence_measure_2 == "Medium"
     assert result.assumptions.working_days_per_year == 260
+    assert result.warnings == ()
+
+
+def test_anonymized_sample_matches_canonical(sample_data, anonymized_data):
+    canonical = run_estimation(sample_data, _disabled_config())
+    anonymized = run_estimation(anonymized_data, _disabled_config())
+
+    assert anonymized.proxy_data == canonical.proxy_data
+    assert anonymized.util_data == canonical.util_data
+    assert canonical.warnings == ()
+    assert any("sqft derived" in warning for warning in anonymized.warnings)
 
 
 def test_client_assumptions_override_confidence(sample_data):
@@ -62,8 +73,15 @@ def test_unknown_assumption_is_rejected(sample_data):
         run_estimation(data, _disabled_config())
 
 
-def test_zero_in_office_max_is_rejected(sample_data):
+def test_excess_travel_is_rejected(sample_data):
     data = {**sample_data, "travel_percentage": 100}
+
+    with pytest.raises(ValidationError, match="travel days"):
+        run_estimation(data, _disabled_config())
+
+
+def test_zero_in_office_max_is_rejected(sample_data):
+    data = {**sample_data, "travel_percentage": 90.77}
 
     with pytest.raises(AnalysisError, match="In-office maximum"):
         run_estimation(data, _disabled_config())

@@ -11,7 +11,7 @@ from infrastructure.config import load_llm_config
 from infrastructure.parser import parse_json_file
 from presentation.output import build_output
 
-DEFAULT_INPUT = "data/sample_client.json"
+DEFAULT_INPUT = "data/sample_client_anonymized.json"
 logger = logging.getLogger(__name__)
 
 

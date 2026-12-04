@@ -13,4 +13,5 @@ def build_output(result: EstimationResult) -> dict:
         "confidence_measure_2": util.confidence_measure_2,
         "executive_interpretation": result.executive_interpretation,
         "assumptions": result.assumptions.to_dict(),
+        "warnings": list(result.warnings),
     }

@@ -13,6 +13,10 @@ class InputError(EstimatorError):
     """Raised when an input file cannot be read or parsed."""
 
 
+class NormalizationError(EstimatorError):
+    """Raised when raw client input is missing, ambiguous, or malformed."""
+
+
 class ValidationError(EstimatorError):
     """Raised when client input or assumptions are invalid."""
 

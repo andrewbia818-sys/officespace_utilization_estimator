@@ -26,6 +26,7 @@ def test_build_output(sample_data):
     assert output["confidence_measure_2"] == "Medium"
     assert "Dewey Cheatem & Howe LLP" in output["executive_interpretation"]
     assert output["assumptions"]["working_days_per_year"] == 260
+    assert output["warnings"] == []
 
 
 def test_build_output_is_pure(sample_data, capsys):

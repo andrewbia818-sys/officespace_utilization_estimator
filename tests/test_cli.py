@@ -17,6 +17,17 @@ def test_cli_outputs_complete_json(sample_path, capsys):
     assert "executive_interpretation" in payload
 
 
+def test_cli_includes_normalization_warnings(anonymized_path, capsys):
+    exit_code = main(["--no-llm", str(anonymized_path)])
+
+    captured = capsys.readouterr()
+    assert exit_code == 0
+
+    payload = json.loads(captured.out)
+    assert payload["warnings"]
+    assert any("sqft derived" in warning for warning in payload["warnings"])
+
+
 def test_cli_missing_file_returns_failure(tmp_path):
     exit_code = main([str(tmp_path / "missing.json")])
 
