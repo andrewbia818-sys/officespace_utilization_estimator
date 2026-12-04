@@ -56,3 +56,4 @@ class EstimationResult:
     assumptions: AnalysisAssumptions
     executive_interpretation: str
     warnings: tuple[str, ...] = ()
+    provenance: dict[str, str] = field(default_factory=dict)

@@ -6,9 +6,9 @@ response cannot silently change the reported numbers.
 """
 import logging
 
+from application.ports import NarrativeGenerator
+from domain.errors import EstimatorError
 from domain.models import EstimationResult
-from infrastructure.config import load_llm_config
-from infrastructure.llm_client import LLMClient, LLMError
 
 logger = logging.getLogger(__name__)
 
@@ -74,24 +74,28 @@ def fallback_interpretation(result: EstimationResult) -> str:
     )
 
 
-def generate_interpretation(result: EstimationResult, config=None) -> str:
-    """Return an LLM-written interpretation, or the deterministic fallback."""
-    config = config or load_llm_config()
-    if not config.enabled:
+def generate_interpretation(
+    result: EstimationResult,
+    generator: NarrativeGenerator | None = None,
+) -> str:
+    """Return a generated interpretation, or the deterministic fallback.
+
+    The application layer never constructs a provider client itself. The
+    composition root injects a generator; when none is supplied (or it fails),
+    the deterministic template is used.
+    """
+    if generator is None:
         return fallback_interpretation(result)
 
     try:
-        client = LLMClient(
-            base_url=config.base_url,
-            api_key=config.api_key,
-            model=config.model,
-            timeout=config.timeout,
-            max_retries=config.max_retries,
-            max_tokens=config.max_tokens,
-        )
-        return client.complete(SYSTEM_PROMPT, build_user_prompt(result))
-    except (LLMError, OSError, ValueError, TypeError) as error:
+        text = generator.generate(result)
+    except (EstimatorError, OSError, ValueError, TypeError) as error:
         logger.warning(
-            "LLM interpretation unavailable (%s); using template", error
+            "Narrative generation unavailable (%s); using template", error
         )
         return fallback_interpretation(result)
+
+    if not isinstance(text, str) or not text.strip():
+        logger.warning("Narrative generator returned empty content; using template")
+        return fallback_interpretation(result)
+    return text.strip()

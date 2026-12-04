@@ -1,3 +1,2 @@
 # The core estimator uses only the Python standard library.
-# python-dotenv is optional and only used to load a local .env file.
-python-dotenv>=1.0
+# The optional .env loader can be installed with: pip install ".[dotenv]"

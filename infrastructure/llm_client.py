@@ -5,13 +5,15 @@ The project deliberately avoids a vendor SDK: every request is a plain JSON
 dependency-free and lets the same client talk to the DeepSeek API or the
 OpenCode gateway by changing configuration only.
 """
-from dataclasses import dataclass
 import json
 import logging
 import math
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
 
 from domain.errors import EstimatorError
 from infrastructure.config import (
@@ -22,12 +24,21 @@ from infrastructure.config import (
 
 logger = logging.getLogger(__name__)
 
+Transport = Callable[
+    [str, dict[str, str], dict[str, Any], float], dict[str, Any]
+]
+
 
 class LLMError(EstimatorError):
     """Raised when an LLM request fails or returns an unusable response."""
 
 
-def _default_transport(url, headers, payload, timeout):
+def _default_transport(
+    url: str,
+    headers: dict[str, str],
+    payload: dict[str, Any],
+    timeout: float,
+) -> dict[str, Any]:
     """Perform an HTTP POST and return the decoded JSON response body."""
     request = urllib.request.Request(
         url,
@@ -51,7 +62,7 @@ class LLMClient:
     timeout: float = 30.0
     max_retries: int = 2
     max_tokens: int = DEFAULT_MAX_TOKENS
-    transport: object = _default_transport
+    transport: Transport = _default_transport
 
     def __post_init__(self):
         if (
@@ -91,11 +102,16 @@ class LLMClient:
                 f"{MAX_TOKENS_LIMIT}"
             )
 
-    def _endpoint(self):
+    def _endpoint(self) -> str:
         return f"{self.base_url.rstrip('/')}/chat/completions"
 
-    def complete(self, system_prompt, user_prompt, temperature=0.2):
-        payload = {
+    def complete(
+        self,
+        system_prompt: str,
+        user_prompt: str,
+        temperature: float = 0.2,
+    ) -> str:
+        payload: dict[str, Any] = {
             "model": self.model,
             "messages": [
                 {"role": "system", "content": system_prompt},
@@ -110,7 +126,7 @@ class LLMClient:
             "Content-Type": "application/json",
         }
 
-        last_error = None
+        last_error: Exception | None = None
         for attempt in range(self.max_retries + 1):
             try:
                 response = self.transport(
@@ -148,7 +164,7 @@ class LLMClient:
         )
 
     @staticmethod
-    def _extract_content(response):
+    def _extract_content(response: dict[str, Any]) -> str:
         try:
             content = response["choices"][0]["message"]["content"]
         except (KeyError, IndexError, TypeError) as error:

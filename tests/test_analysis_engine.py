@@ -1,7 +1,7 @@
 # test utilization analysis and confidence scoring
 import pytest
 
-from domain.analysis import analyze_proxy_features
+from domain.analysis import analyze_proxy_features, check_proxy_consistency
 from domain.assumptions import AnalysisAssumptions
 from domain.errors import AnalysisError
 from domain.models import ClientData, ProxyData
@@ -51,3 +51,47 @@ def test_zero_occupancy_is_rejected(sample_data):
 
     with pytest.raises(AnalysisError, match="In-office minimum"):
         analyze_proxy_features(client, proxy, assumptions)
+
+
+def test_consistent_network_proxies_produce_no_warnings(sample_data):
+    assumptions = AnalysisAssumptions.from_dict(sample_data.get("assumptions"))
+    client = _client(sample_data)
+    proxy = calculate_proxy_features(client, assumptions)
+
+    assert check_proxy_consistency(proxy) == ()
+
+
+def test_vpn_above_expected_remote_share_warns(sample_data):
+    assumptions = AnalysisAssumptions.from_dict(sample_data.get("assumptions"))
+    client = _client(sample_data)
+    proxy = calculate_proxy_features(client, assumptions)
+    inconsistent = ProxyData(
+        baseline_working=proxy.baseline_working,
+        in_office_max=proxy.in_office_max,
+        in_office_min=proxy.in_office_min,
+        meeting_density=proxy.meeting_density,
+        peak_login_percentage=proxy.peak_login_percentage,
+        vpn_usage_percentage=80,
+    )
+
+    warnings = check_proxy_consistency(inconsistent)
+
+    assert any("vpn_usage_percentage" in warning for warning in warnings)
+
+
+def test_peak_login_below_minimum_occupancy_warns(sample_data):
+    assumptions = AnalysisAssumptions.from_dict(sample_data.get("assumptions"))
+    client = _client(sample_data)
+    proxy = calculate_proxy_features(client, assumptions)
+    inconsistent = ProxyData(
+        baseline_working=proxy.baseline_working,
+        in_office_max=proxy.in_office_max,
+        in_office_min=proxy.in_office_min,
+        meeting_density=proxy.meeting_density,
+        peak_login_percentage=10,
+        vpn_usage_percentage=proxy.vpn_usage_percentage,
+    )
+
+    warnings = check_proxy_consistency(inconsistent)
+
+    assert any("peak_login_percentage" in warning for warning in warnings)

@@ -3,6 +3,36 @@ from domain.assumptions import AnalysisAssumptions
 from domain.errors import AnalysisError
 from domain.models import ClientData, ProxyData, UtilData
 
+VPN_REMOTE_TOLERANCE = 10.0
+PEAK_LOGIN_TOLERANCE = 10.0
+
+
+def check_proxy_consistency(proxy: ProxyData) -> tuple[str, ...]:
+    """Warn when network proxies conflict with the occupancy estimate.
+
+    VPN usage is an informational remote-activity signal rather than an input
+    to the confidence score. It should still be roughly compatible with the
+    remote share implied by the in-office estimate. Peak office-network usage
+    should likewise not fall below the estimated minimum in-office occupancy.
+    """
+    warnings: list[str] = []
+
+    expected_remote_share = max(0.0, 100.0 - proxy.in_office_min)
+    if proxy.vpn_usage_percentage > expected_remote_share + VPN_REMOTE_TOLERANCE:
+        warnings.append(
+            "vpn_usage_percentage is higher than the remote share implied by "
+            "the in-office estimate; verify that VPN counts exclude office "
+            "connections."
+        )
+
+    if proxy.peak_login_percentage < proxy.in_office_min - PEAK_LOGIN_TOLERANCE:
+        warnings.append(
+            "peak_login_percentage is below the estimated minimum in-office "
+            "occupancy; verify the office-network count or hybrid assumptions."
+        )
+
+    return tuple(warnings)
+
 
 def analyze_proxy_features(
     client: ClientData,

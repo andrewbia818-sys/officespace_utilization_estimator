@@ -15,6 +15,7 @@ def _is_number(value):
 
 @dataclass(frozen=True)
 class AnalysisAssumptions:
+    # Net of holidays and other non-working days.
     working_days_per_year: float = 260
     hours_per_workday: float = 8
     workdays_per_week: float = 5

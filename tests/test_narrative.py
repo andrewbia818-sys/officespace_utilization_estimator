@@ -5,21 +5,24 @@ from application.narrative import (
     fallback_interpretation,
     generate_interpretation,
 )
-from infrastructure.config import LLMConfig
-from infrastructure.llm_client import LLMError
+from domain.errors import EstimatorError
 
 
-def _config(enabled=True):
-    return LLMConfig(
-        base_url="https://api.deepseek.com",
-        model="deepseek-flash",
-        api_key="test-key" if enabled else "",
-        enabled=enabled,
-    )
+class _FakeGenerator:
+    def __init__(self, text=None, error=None):
+        self.text = text
+        self.error = error
+        self.calls = 0
+
+    def generate(self, result):
+        self.calls += 1
+        if self.error is not None:
+            raise self.error
+        return self.text
 
 
 def _result(sample_data):
-    return run_estimation(sample_data, _config(enabled=False))
+    return run_estimation(sample_data)
 
 
 def test_build_user_prompt_contains_computed_metrics(sample_data):
@@ -34,67 +37,46 @@ def test_build_user_prompt_contains_computed_metrics(sample_data):
     assert "Target sqft per employee threshold: 100" in prompt
 
 
-def test_disabled_config_uses_fallback_without_calling_llm(
-    sample_data, monkeypatch
-):
+def test_no_generator_uses_fallback(sample_data):
     result = _result(sample_data)
 
-    def fail(*args, **kwargs):
-        raise AssertionError("LLM should not be called when disabled")
-
-    monkeypatch.setattr("application.narrative.LLMClient", fail)
-
-    text = generate_interpretation(result, _config(enabled=False))
+    text = generate_interpretation(result)
 
     assert text == fallback_interpretation(result)
 
 
-def test_enabled_config_returns_llm_text(sample_data, monkeypatch):
+def test_generator_returns_text(sample_data):
     result = _result(sample_data)
+    generator = _FakeGenerator(text="LLM written interpretation.")
 
-    class FakeClient:
-        def __init__(self, **kwargs):
-            self.kwargs = kwargs
-            assert kwargs["max_tokens"] == 300
-
-        def complete(self, system_prompt, user_prompt):
-            assert "do not recalculate" in system_prompt.lower()
-            assert "Dewey Cheatem & Howe LLP" in user_prompt
-            return "LLM written interpretation."
-
-    monkeypatch.setattr("application.narrative.LLMClient", FakeClient)
-
-    text = generate_interpretation(result, _config(enabled=True))
+    text = generate_interpretation(result, generator)
 
     assert text == "LLM written interpretation."
+    assert generator.calls == 1
 
 
-def test_invalid_client_configuration_uses_fallback(sample_data, monkeypatch):
+def test_generator_error_uses_fallback(sample_data):
     result = _result(sample_data)
+    generator = _FakeGenerator(error=EstimatorError("boom"))
 
-    class InvalidClient:
-        def __init__(self, **kwargs):
-            raise ValueError("invalid configuration")
-
-    monkeypatch.setattr("application.narrative.LLMClient", InvalidClient)
-
-    text = generate_interpretation(result, _config(enabled=True))
+    text = generate_interpretation(result, generator)
 
     assert text == fallback_interpretation(result)
 
 
-def test_llm_failure_uses_fallback(sample_data, monkeypatch):
+def test_invalid_generator_configuration_uses_fallback(sample_data):
     result = _result(sample_data)
+    generator = _FakeGenerator(error=ValueError("invalid configuration"))
 
-    class FailingClient:
-        def __init__(self, **kwargs):
-            pass
+    text = generate_interpretation(result, generator)
 
-        def complete(self, system_prompt, user_prompt):
-            raise LLMError("boom")
+    assert text == fallback_interpretation(result)
 
-    monkeypatch.setattr("application.narrative.LLMClient", FailingClient)
 
-    text = generate_interpretation(result, _config(enabled=True))
+def test_empty_generator_response_uses_fallback(sample_data):
+    result = _result(sample_data)
+    generator = _FakeGenerator(text="   ")
+
+    text = generate_interpretation(result, generator)
 
     assert text == fallback_interpretation(result)

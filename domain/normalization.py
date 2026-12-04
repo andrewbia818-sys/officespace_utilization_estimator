@@ -46,8 +46,8 @@ def normalize_client_input(raw, assumptions: AnalysisAssumptions):
     if not isinstance(raw, dict):
         raise NormalizationError("Client input must be an object")
 
-    warnings = []
-    provenance = {}
+    warnings: list[str] = []
+    provenance: dict[str, str] = {}
 
     _check_schema_version(raw)
     _warn_unknown_fields(raw, warnings)

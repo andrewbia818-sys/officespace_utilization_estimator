@@ -1,1 +1,1 @@
-"""Use cases that orchestrate the domain and infrastructure layers."""
+"""Use cases that orchestrate the domain through application-layer ports."""

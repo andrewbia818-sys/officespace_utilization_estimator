@@ -3,10 +3,10 @@
 Business assumptions live in :mod:`domain.assumptions`; only infrastructure
 concerns belong here.
 """
-from dataclasses import dataclass
 import logging
 import math
 import os
+from dataclasses import dataclass
 
 DEFAULT_BASE_URL = "https://api.deepseek.com"
 DEFAULT_MODEL = "deepseek-flash"

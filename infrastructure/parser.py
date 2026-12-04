@@ -14,7 +14,7 @@ def parse_json_file(file_path):
         if hasattr(file_path, "read_text"):
             text = file_path.read_text(encoding="utf-8")
             return json.loads(text)
-        with open(file_path, "r", encoding="utf-8") as file:
+        with open(file_path, encoding="utf-8") as file:
             return json.load(file)
     except FileNotFoundError as error:
         raise InputError(f"File not found: {file_path}") from error

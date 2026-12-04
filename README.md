@@ -53,10 +53,12 @@ A complication in this sort of analysis is that client input may be biased, inac
   * High-case utilization estimate
   * Confidence score
   * Key utilization patterns
-* Outputs structured JSON results, including normalization warnings
+* Outputs structured JSON results, including normalization warnings and derived proxy metrics
+* Optionally includes input provenance for audit purposes
 * Generates an executive interpretation using an LLM, with a deterministic fallback
 * Configurable LLM provider (defaults to the DeepSeek API)
-* Command-line interface
+* Command-line interface with `--version`, `--output`, and `--audit`
+* GitHub Actions CI with Ruff, Mypy, and coverage across Python 3.10–3.12
 
 ---
 
@@ -114,6 +116,14 @@ assumption keys are rejected so typos do not silently change the analysis.
   "estimated_max_sqft_per_employee": 306.6,
   "confidence_measure_1": "Medium",
   "confidence_measure_2": "Medium",
+  "proxy_metrics": {
+    "baseline_working": 90.77,
+    "in_office_max": 80.77,
+    "in_office_min": 40.77,
+    "meeting_density": 43.75,
+    "peak_login_percentage": 55,
+    "vpn_usage_percentage": 35
+  },
   "executive_interpretation": "Based on the analysis, Anonymized Client LLC allocates 125.00 sqft per employee. ...",
   "assumptions": {
     "working_days_per_year": 260,
@@ -134,6 +144,14 @@ assumption keys are rejected so typos do not silently change the analysis.
     "hybrid_days derived from remote_days_per_week."
   ]
 }
+```
+
+The `proxy_metrics` block exposes the intermediate values used by the analysis.
+Run with `--audit` to add a `provenance` object showing whether each canonical
+field was provided or derived:
+
+```bash
+python3 main.py --no-llm --audit data/sample_client_anonymized.json
 ```
 
 ## Client Input Normalization
@@ -247,9 +265,12 @@ are always calculated internally as 0–100.
 ### Warnings and failures
 
 The result JSON includes a `warnings` array for information such as derived
-fields, applied loss factors, and ignored unknown fields. Missing required
-fields, ambiguous inputs, and malformed values raise an error and exit with a
-non-zero status. Vacation, sick, and travel days must not exceed
+fields, applied loss factors, ignored unknown fields, and network-proxy
+consistency checks. VPN usage is an informational remote-activity signal, not a
+direct input to the confidence score, but it should be roughly compatible with
+the remote share implied by the in-office estimate. Missing required fields,
+ambiguous inputs, and malformed values raise an error and exit with a non-zero
+status. Vacation, sick, and travel days must not exceed
 `working_days_per_year`; that combination is rejected. The normalizer does not
 impute missing values from benchmarks or silently clamp suspicious data.
 
@@ -275,7 +296,7 @@ input JSON's `assumptions` block.
 
 | Field | Default | Meaning |
 | --- | --- | --- |
-| ``working_days_per_year`` | 260 | Working days used to convert leave into a working percentage |
+| ``working_days_per_year`` | 260 | Working days used to convert leave into a working percentage; this should be net of holidays and other non-working days |
 | ``hours_per_workday`` | 8 | Length of a workday used for meeting density |
 | ``workdays_per_week`` | 5 | Denominator for hybrid remote days |
 | ``target_sqft_per_employee`` | 100 | Threshold referenced in the narrative |
@@ -292,8 +313,8 @@ input JSON's `assumptions` block.
 | ``in_office_max`` | ``baseline_working − travel_percentage`` | Maximum employees physically present on a typical day, percent |
 | ``in_office_min`` | ``in_office_max − 100 × (hybrid_days / workdays_per_week)`` | Minimum employees physically present on a typical day, percent |
 | ``meeting_density`` | ``min(100 × meeting_hours / hours_per_workday, meeting_density_cap)`` | Meeting load relative to a workday, percent |
-| ``peak_login_percentage`` | Client supplied | Sanity check on in-office estimates |
-| ``vpn_usage_percentage`` | Client supplied | Sanity check on remote activity |
+| ``peak_login_percentage`` | Client supplied | Sanity check on in-office estimates; also used in confidence scoring |
+| ``vpn_usage_percentage`` | Client supplied | Informational remote-activity consistency check; not used in confidence scoring |
 
 
 ---
@@ -305,7 +326,9 @@ input JSON's `assumptions` block.
 * Layered architecture (domain / application / infrastructure / presentation)
 * JSON
 * Object-Oriented Programming
-* pytest
+* pytest, pytest-cov
+* Ruff, Mypy
+* GitHub Actions and pre-commit
 * Git and GitHub
 
 Planned future technologies include:
@@ -332,16 +355,23 @@ Navigate to the project directory:
 cd officespace-utilization-estimator
 ```
 
-Install dependencies (runtime + test tooling):
+The core estimator has no runtime dependencies beyond the Python standard
+library. Install the project with development tooling:
+
+```bash
+pip install -e ".[dev]"
+```
+
+Alternatively install the same tooling from the requirements files:
 
 ```bash
 pip install -r requirements-dev.txt
 ```
 
-Alternatively install the project as a package:
+The optional `.env` loader is available as an extra:
 
 ```bash
-pip install -e ".[dev]"
+pip install -e ".[dotenv]"
 ```
 
 Copy the environment template and add your API key:
@@ -357,10 +387,10 @@ Run the application against the client-facing anonymized sample:
 python3 main.py data/sample_client_anonymized.json
 ```
 
-The canonical regression sample remains available:
+The canonical regression fixture is kept with the tests:
 
 ```bash
-python3 main.py data/sample_client.json
+python3 main.py tests/fixtures/sample_client.json
 ```
 
 To run without any LLM calls, use the deterministic template:
@@ -369,13 +399,24 @@ To run without any LLM calls, use the deterministic template:
 python3 main.py --no-llm
 ```
 
-Use `-v` for debug logging. When installed as a package, the same CLI is
-available as `officespace-estimator`.
+When installed as a package, the same CLI is available as
+`officespace-estimator`.
 
-Run the tests:
+### CLI options
+
+| Option | Meaning |
+| --- | --- |
+| `input_file` | Path to the client JSON file; defaults to the packaged anonymized sample |
+| `--no-llm` | Skip the LLM and use the deterministic interpretation template |
+| `-o`, `--output PATH` | Write the JSON result to a file instead of stdout |
+| `--audit` | Include normalization provenance in the JSON output |
+| `-v`, `--verbose` | Enable debug logging |
+| `--version` | Print the installed version and exit |
+
+Run the tests with coverage:
 
 ```bash
-python3 -m pytest
+python3 -m pytest --cov --cov-report=term-missing
 ```
 
 ---
@@ -387,8 +428,13 @@ reached, the application falls back to a deterministic interpretation, so
 the core results are always produced. Invalid LLM environment values fall back
 to safe defaults rather than preventing the estimator from running.
 
+When the LLM is enabled, the organization name and the already-computed metrics
+are sent to the configured provider to generate the narrative. Review that
+provider's data-handling terms before using client data. Tests never make live
+API calls.
+
 All settings are environment variables (a local `.env` file is loaded
-automatically if `python-dotenv` is installed):
+automatically if the optional `python-dotenv` package is installed):
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
@@ -423,9 +469,13 @@ officespace_utilization_estimator/
 ├── requirements.txt
 ├── requirements-dev.txt
 ├── .env.example
-├── data/                    # packaged sample inputs
+├── .pre-commit-config.yaml
+├── LICENSE
+├── .github/
+│   └── workflows/
+│       └── ci.yml
+├── data/                    # packaged client-facing sample
 │   ├── __init__.py
-│   ├── sample_client.json
 │   └── sample_client_anonymized.json
 ├── domain/                  # pure logic, no I/O
 │   ├── assumptions.py
@@ -437,15 +487,20 @@ officespace_utilization_estimator/
 │   └── errors.py
 ├── application/             # use cases
 │   ├── estimate.py          # run_estimation(data) -> EstimationResult
-│   └── narrative.py         # LLM or deterministic interpretation
+│   ├── narrative.py         # prompts and deterministic fallback
+│   └── ports.py             # NarrativeGenerator protocol
 ├── infrastructure/          # adapters
 │   ├── config.py
 │   ├── parser.py
-│   └── llm_client.py
+│   ├── llm_client.py
+│   └── narrative.py         # LLM adapter and factory
 ├── presentation/            # CLI and serialization
 │   ├── cli.py
 │   └── output.py
 └── tests/
+    ├── fixtures/
+    │   └── sample_client.json
+    └── ...
 ```
 
 ## Architecture
@@ -458,14 +513,42 @@ The code is split into four layers:
 * **`application/`** — use cases. `run_estimation()` is the single pipeline
   entry point; it resolves assumptions, normalizes raw input, validates the
   result, and runs the analysis, so a future API, report generator, or batch
-  job runs exactly the same calculations.
+  job runs exactly the same calculations. Narrative generation is expressed as
+  a `NarrativeGenerator` port so the application layer does not import a
+  provider client.
 * **`infrastructure/`** — adapters for operational configuration, JSON input,
-  and the OpenAI-compatible LLM endpoint.
+  and the OpenAI-compatible LLM endpoint. `infrastructure/narrative.py`
+  implements the application port, and the CLI composition root decides whether
+  to inject it.
 * **`presentation/`** — the CLI and pure JSON serialization. Logging goes to
   stderr; stdout contains only the result JSON.
 
 This boundary is intentional: business assumptions and calculations stay
 independent of the provider, the command line, and any future web framework.
+
+---
+
+## Development and CI
+
+Run the same checks locally that CI runs:
+
+```bash
+ruff check .
+mypy
+python3 -m pytest --cov --cov-report=term-missing
+```
+
+Optional local hooks can be installed with:
+
+```bash
+pre-commit install
+```
+
+The GitHub Actions workflow in `.github/workflows/ci.yml` runs:
+
+* Ruff and Mypy on Python 3.12
+* Tests with coverage on Python 3.10, 3.11, and 3.12
+* A minimum coverage threshold of 80%
 
 ---
 
@@ -480,7 +563,8 @@ This project was built to practice:
 * JSON processing
 * Error handling and logging
 * LLM integration with a deterministic fallback
-* Automated testing
+* Automated testing, linting, type checking, and coverage
+* Continuous integration with GitHub Actions
 * Git and GitHub workflows
 
 ---
@@ -522,6 +606,12 @@ Where major real estate or workplace transformation decisions are contemplated, 
 
 ---
 
+## License
+
+Released under the MIT License. See [`LICENSE`](LICENSE).
+
+---
+
 ## Contributing
 
-You are welcome to contribute. Feel free for fork the repository on GitHub and submit pull requests for any bug fixes, enchancements or documentation improvements.
+You are welcome to contribute. Feel free to fork the repository on GitHub and submit pull requests for any bug fixes, enhancements, or documentation improvements.

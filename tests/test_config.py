@@ -7,9 +7,9 @@ from infrastructure.config import (
     DEFAULT_MAX_TOKENS,
     DEFAULT_MODEL,
     DEFAULT_TIMEOUT,
-    LLMConfig,
     MAX_RETRIES_LIMIT,
     MAX_TOKENS_LIMIT,
+    LLMConfig,
     load_llm_config,
 )
 
